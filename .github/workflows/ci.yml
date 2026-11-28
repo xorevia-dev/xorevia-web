@@ -1,0 +1,61 @@
+name: CI
+
+# 官网 = Next.js 静态导出 + Rust 宿主；宿主 path 依赖 ../xorevia-lyra 与
+# ../xorevia-core（它们又指向兄弟 core），三仓并列 checkout。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: xorevia-web
+      - uses: actions/checkout@v4
+        with:
+          repository: xorevia-dev/xorevia-lyra
+          ref: main
+          path: xorevia-lyra
+      - uses: actions/checkout@v4
+        with:
+          repository: xorevia-dev/xorevia-core
+          ref: main
+          path: xorevia-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: xorevia-web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            xorevia-web/server
+            xorevia-lyra
+      - name: Static export (Next.js)
+        working-directory: xorevia-web
+        run: |
+          npm ci
+          npm run build
+      - name: Compile the Rust host
+        working-directory: xorevia-web/server
+        run: cargo check --release
+      - name: Smoke test — host serves the export
+        working-directory: xorevia-web/server
+        run: |
+          cargo build --release
+          ./target/release/xorevia-web-server --addr 127.0.0.1:53584 --dir ../out &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://127.0.0.1:53584/ && break
+            sleep 0.5
+          done
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:53584/)
+          test "$code" = 200 || { echo "首页应答 $code，预期 200"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:53584/definitely-missing)
+          test "$code" = 404 || { echo "未知路径应答 $code，预期 404（多页语义）"; exit 1; }
+          curl -s http://127.0.0.1:53584/clients/go | grep -q 'go-import' \
+            || { echo "go-import 路由缺失"; exit 1; }
+          echo "冒烟通过：200 / 404 / go-import 全部就位"
