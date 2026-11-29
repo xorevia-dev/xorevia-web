@@ -1,11 +1,13 @@
 //! Xorevia 官网宿主：只依赖 crates.io 上的框架门面 `xorevia-lite`，托管 Next.js 静态导出。
 //!
 //! 不引入任何业务发行版：官网只需要"静态根 + 监听地址 + 一个 Go vanity 路由"。
-//! 宿主自己持有 main / tokio runtime / 信号。
+//! 宿主自己持有 main / tokio runtime / 信号；`build.rs` 把 `../out` 编进二进制。
 
-use std::path::PathBuf;
+use std::sync::Arc;
 
 use xorevia::prelude::*;
+
+include!(concat!(env!("OUT_DIR"), "/embedded_frontend.rs"));
 
 /// 默认端口：与文档站 53583 分开，便于同机同时预览。
 const DEFAULT_ADDR: &str = "127.0.0.1:53584";
@@ -32,15 +34,13 @@ async fn go_import_page() -> Response {
 
 fn main() {
     let mut addr = DEFAULT_ADDR.to_string();
-    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../out");
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--addr" => addr = args.next().expect("--addr 需要一个值"),
-            "--dir" => dir = PathBuf::from(args.next().expect("--dir 需要一个值")),
             "--help" | "-h" => {
-                println!("用法: xorevia-web-server [--addr <host:port>] [--dir <静态导出目录>]");
+                println!("用法: xorevia-web-server [--addr <host:port>]");
                 return;
             }
             other => {
@@ -50,14 +50,6 @@ fn main() {
         }
     }
 
-    if !dir.is_dir() {
-        eprintln!(
-            "找不到静态导出目录 {}；先在 xorevia-web 执行 `npm run build`",
-            dir.display()
-        );
-        std::process::exit(1);
-    }
-
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("xorevia-web")
@@ -65,8 +57,9 @@ fn main() {
         .expect("tokio runtime 可构建");
 
     runtime.block_on(async move {
+        let fs = Arc::new(xorevia::static_files::EmbeddedFs::from_static(&XOREVIA_FRONTEND_ASSETS));
         let engine = xorevia::static_files::ServeDir::new()
-            .dir("/", &dir)
+            .embedded_dir("/", fs)
             .exclude_prefix("/api")
             .spa_mode(xorevia::SpaMode::NotFound)
             .precompressed(true)
