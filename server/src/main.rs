@@ -1,13 +1,11 @@
-//! Xorevia 官网宿主：用内嵌版 Lyra 托管 Next.js 静态导出。
+//! Xorevia 官网宿主：只依赖 crates.io 上的框架门面 `xorevia-lite`，托管 Next.js 静态导出。
 //!
-//! 为什么不复用独立版：独立版会读 config.toml，而官网只需要"静态根 + 监听地址"。
-//! 宿主自己持有 main / tokio runtime / 信号；Lyra 只交出装配好的 App。
-//! 面板与 MCP 必须关掉：官网通常绑非回环，`/api/panel/**` 只有回环闸门。
+//! 不引入任何业务发行版：官网只需要"静态根 + 监听地址 + 一个 Go vanity 路由"。
+//! 宿主自己持有 main / tokio runtime / 信号。
 
 use std::path::PathBuf;
 
 use xorevia::prelude::*;
-use xorevia_app_lyra::{AppState, AssemblyConfig, StaticMode, build_with};
 
 /// 默认端口：与文档站 53583 分开，便于同机同时预览。
 const DEFAULT_ADDR: &str = "127.0.0.1:53584";
@@ -21,7 +19,7 @@ const DEFAULT_ADDR: &str = "127.0.0.1:53584";
 async fn go_import_page() -> Response {
     let mut resp = Response::text(concat!(
         "<!DOCTYPE html><html><head>",
-        r#"<meta name="go-import" content="xorevia.net/clients/go git https://github.com/xorevia-dev/xorevia-lyra">"#,
+        r#"<meta name="go-import" content="xorevia.net/clients/go git https://github.com/xorevia-dev/xorevia">"#,
         r#"<meta http-equiv="refresh" content="0; url=https://pkg.go.dev/xorevia.net/clients/go">"#,
         "</head><body>",
         r#"<a href="https://pkg.go.dev/xorevia.net/clients/go">pkg.go.dev/xorevia.net/clients/go</a>"#,
@@ -60,12 +58,6 @@ fn main() {
         std::process::exit(1);
     }
 
-    let gov = AssemblyConfig {
-        panel_enabled: Some(false),
-        mcp_enabled: Some(false),
-        ..Default::default()
-    };
-
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("xorevia-web")
@@ -80,7 +72,7 @@ fn main() {
             .precompressed(true)
             .dir_listing(false);
 
-        let app = build_with(AppState::new(), StaticMode::Disabled, "xorevia-web", &gov)
+        let app = xorevia::App::new()
             .serve_engine(engine, "/")
             // Go 虚荣导入：`go get xorevia.net/clients/go` 会抓取
             // https://xorevia.net/clients/go?go-get=1，该路径必须回 go-import

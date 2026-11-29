@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.97"
 license = "MIT"
 publish = false
-description = "Xorevia 官网宿主：独立 Cargo 项目，以 path 依赖引用 Lyra（内嵌版）托管 Next.js 静态导出"
+description = "Xorevia 官网宿主：独立 Cargo 项目，只依赖 crates.io 上的 xorevia-lite，托管 Next.js 静态导出"
 
 # 独立工作区：不加入任何父工作区。
 [workspace]
@@ -17,8 +17,7 @@ unsafe_code = "forbid"
 workspace = true
 
 [dependencies]
-xorevia-app-lyra = { path = "../../xorevia-lyra/apps/app-lyra" }
-xorevia = { package = "xorevia-lite", path = "../../xorevia-core/crates/xorevia-lite" }
+xorevia = { package = "xorevia-lite", version = "0.0.1-alpha.2", features = ["static-engine"] }
 tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros"] }
 
 [profile.release]
